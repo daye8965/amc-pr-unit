@@ -918,9 +918,9 @@ function drawOverview(){
   // 역대 최다 (2026 제외)
   const maxIdx=totals.slice(0,5).reduce((mi,v,i,arr)=>v>arr[mi]?i:mi,0);
 
-  // 참여 담당자 (공동 담당은 각자 1명으로)
+  // 참여 담당자 (공동 담당은 각자 1명, 팀 표기·일회성 참여는 제외)
   const staffSet=new Set();
-  ALL_DATA.forEach(r=>staffNames(r[3]).forEach(n=>staffSet.add(n)));
+  ALL_DATA.forEach(r=>staffNames(r[3]).forEach(n=>{ if(!WL_NON_PERSON.includes(n)) staffSet.add(n); }));
 
   // 2026 YTD 최신 월
   const months26=[...new Set(ALL_DATA.filter(r=>String(r[0])==='2026').map(r=>r[1]))].sort((a,b)=>Number(a)-Number(b));
@@ -1340,7 +1340,10 @@ const WL_COLORS=['#2d6a4f','#1a3a6b','#b5601a','#7a2845','#5b4a8a','#0ea5e9','#0
 const WL_TOP_TYPES=9;                       // 상위 유형만 개별 표시, 나머지는 '그 외'로 묶음
 const WL_TEAM_LABEL='유닛 공통';
 const WL_TEAM_NAMES=['유닛공통','유닛 공통','다같이','전체','공통'];
-const WL_NON_PERSON=[WL_TEAM_LABEL,'미상'];  // 1인 평균 계산에서 제외
+// 유닛 담당 인원으로 세지 않는 이름.
+// 황승민(2021년 3건)·신대성(2024년 1건)은 일회성 참여라 인원·1인 평균에서 뺍니다.
+// 건수 자체는 전체 합계와 차트에 그대로 남습니다.
+const WL_NON_PERSON=[WL_TEAM_LABEL,'미상','황승민','신대성'];
 
 function wlColor(t,i){return TYPE_BG[t]||WL_COLORS[i%WL_COLORS.length];}
 
