@@ -417,13 +417,7 @@ footer{text-align:center;padding:1.5rem;font-size:11px;color:var(--text3);border
 
 <!-- ⑤ 담당자 현황 -->
 <section class="sec" id="sec-staff">
-  <div class="mrow">
-    <div class="mc g"><div class="mlabel">최다 누적 (최영주)</div><div class="mval">278<span class="munit">건</span></div><div class="msub">전체의 25%</div></div>
-    <div class="mc a"><div class="mlabel">현 주력 (박준규)</div><div class="mval">98<span class="munit">건</span></div><div class="msub">2024~ 급성장</div></div>
-    <div class="mc b"><div class="mlabel">해외홍보 (문지애)</div><div class="mval">86<span class="munit">건</span></div><div class="msub">2022~2024 집중</div></div>
-    <div class="mc p"><div class="mlabel">총 참여 인원</div><div class="mval">11<span class="munit">명</span></div><div class="msub">6개년 전체</div></div>
-    <div class="mc t"><div class="mlabel">1인 연평균</div><div class="mval">32<span class="munit">건</span></div><div class="msub">현재 담당자 기준</div></div>
-  </div>
+  <div class="mrow" id="staff-metrics"></div>
   <div class="card">
     <div class="ctitle">담당자별 연도별 실적 추이</div><div class="csub">주요 담당자 6인 연도별 건수 변화</div>
     <div class="cwrap" style="height:280px"><canvas id="c-staff-trend" role="img" aria-label="담당자별 연도별 실적 추이 라인 차트"></canvas></div>
@@ -1157,7 +1151,62 @@ function drawDept(){
 }
 
 /* ── 담당자 ── */
+/** 담당자 지표 카드. 예전엔 전부 코드에 박힌 값이라 시트가 늘어도 그대로였습니다. */
+function renderStaffMetrics(){
+  const box=document.getElementById('staff-metrics');
+  if(!box) return;
+
+  const cnt={}, yrsOf={}, typeCnt={};
+  ALL_DATA.forEach(r=>{
+    const y=String(r[0]), t=String(r[2]||'').trim();
+    staffNames(r[3]).forEach(n=>{
+      cnt[n]=(cnt[n]||0)+1;
+      (yrsOf[n]=yrsOf[n]||new Set()).add(y);
+      if(t==='해외홍보') typeCnt[n]=(typeCnt[n]||0)+1;
+    });
+  });
+
+  const people=Object.keys(cnt).filter(n=>!WL_NON_PERSON.includes(n));
+  const byCount=people.slice().sort((a,b)=>cnt[b]-cnt[a]);
+  const assigned=people.reduce((s,n)=>s+cnt[n],0);
+
+  // 올해 기준 최다. 시트에 내년 예정 건이 몇 개 있어서 '가장 늦은 연도'를 쓰면
+  // 4건짜리 2027년이 잡힙니다.
+  const lastYr=defaultDeptYr();
+  const lastCnt={};
+  ALL_DATA.filter(r=>String(r[0])===lastYr)
+          .forEach(r=>staffNames(r[3]).forEach(n=>{ if(!WL_NON_PERSON.includes(n)) lastCnt[n]=(lastCnt[n]||0)+1; }));
+  const lastTop=Object.keys(lastCnt).sort((a,b)=>lastCnt[b]-lastCnt[a])[0];
+
+  // 해외홍보 최다
+  const abroadTop=Object.keys(typeCnt).filter(n=>!WL_NON_PERSON.includes(n))
+                        .sort((a,b)=>typeCnt[b]-typeCnt[a])[0];
+  const abroadTotal=Object.values(typeCnt).reduce((s,v)=>s+v,0);
+
+  // 1인 연평균: 각자 활동한 연도로 나눈 뒤 평균 (쭉 재직한 사람과 중간 합류를 같이 놓지 않으려고)
+  const perYear=people.map(n=>cnt[n]/yrsOf[n].size);
+  const avg=perYear.length?perYear.reduce((a,b)=>a+b,0)/perYear.length:0;
+
+  const card=(cls,label,val,unit,sub)=>
+    '<div class="mc '+cls+'"><div class="mlabel">'+label+'</div>'+
+    '<div class="mval"'+(unit?'':' style="font-size:1.6rem"')+'>'+val+
+    (unit?'<span class="munit">'+unit+'</span>':'')+'</div>'+
+    '<div class="msub">'+sub+'</div></div>';
+
+  const pct=n=>assigned?Math.round(n/assigned*100):0;
+  box.innerHTML=
+    card('g','최다 누적 ('+(byCount[0]||'-')+')', byCount[0]?cnt[byCount[0]]:0, '건',
+         byCount[0]?'담당 배정의 '+pct(cnt[byCount[0]])+'%':'데이터 없음')+
+    card('a', lastYr+'년 최다 ('+(lastTop||'-')+')', lastTop?lastCnt[lastTop]:0, '건',
+         lastYr+'년 기준')+
+    card('b','해외홍보 최다 ('+(abroadTop||'-')+')', abroadTop?typeCnt[abroadTop]:0, '건',
+         abroadTop?'해외홍보 '+abroadTotal+'건 중':'해외홍보 없음')+
+    card('p','총 참여 인원', people.length, '명', '전체 기간')+
+    card('t','1인 연평균', avg.toFixed(1), '건', '각자 활동한 연도 기준');
+}
+
 function drawStaff(){
+  renderStaffMetrics();
   // 담당자별 연도별 집계
   const staffYrMap={};
   ALL_DATA.forEach(r=>{
@@ -1204,7 +1253,7 @@ const STAFF_EVENTS=[
   {staff:'김준호', kind:'합류',     label:'언론유닛 합류',   from:[2023,1], to:[2023,12]},
   {staff:'민경준', kind:'이동',     label:'병원보유닛 이동', from:[2025,1], point:true},
   {staff:'윤주은', kind:'대체인력', label:'대체인력',        from:[2025,3], to:[2026,8]},
-  {staff:'문지애', kind:'파견',     label:'파견',            from:[2022,1], to:[2024,12]},
+  {staff:'문지애', kind:'파견',     label:'파견',            from:[2022,1], to:[2023,12]},
   {staff:'신윤호', kind:'이동',     label:'부서이동',        from:[2022,1], point:true}
 ];
 
