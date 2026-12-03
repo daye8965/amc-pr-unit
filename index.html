@@ -249,9 +249,9 @@ footer{text-align:center;padding:1.5rem;font-size:11px;color:var(--text3);border
 
 <!-- 시트를 못 받았을 때 (경고창 대신 화면에 남겨 원인을 보여줍니다) -->
 <div id="load-error" style="display:none;background:#fff4ed;border:1px solid #f0c9a8;border-radius:var(--r);padding:1.25rem 1.5rem;margin-bottom:1.5rem">
-  <div style="font-size:14px;font-weight:700;color:#8a4b1a;margin-bottom:6px">실적 데이터를 불러오지 못했습니다</div>
+  <div style="font-size:14px;font-weight:700;color:#8a4b1a;margin-bottom:6px" id="load-error-title">실적 데이터를 불러오지 못했습니다</div>
   <div style="font-size:13px;color:var(--text2);line-height:1.7">
-    Google Sheets 연동(Apps Script)이 응답하지 않습니다. 대부분 잠시 뒤 정상으로 돌아옵니다.
+    <span id="load-error-body">Google Sheets 연동(Apps Script)이 응답하지 않습니다. 대부분 잠시 뒤 정상으로 돌아옵니다.</span>
     <div style="margin-top:8px;font-size:12px;color:var(--text3)">실패 원인: <span id="load-error-reason">-</span></div>
   </div>
   <div style="margin-top:12px;display:flex;gap:8px;align-items:center;flex-wrap:wrap">
@@ -637,11 +637,20 @@ async function fetchSheetWithRetry(tries) {
       if (res.ok) {
         const json = await res.json();
         if (Array.isArray(json)) return json;
+        if (json && json.error) {
+          // Apps Script 가 이유를 알려준 경우(헤더 못 찾음, 탭 이름 바뀜 등).
+          // 설정 문제라 다시 불러도 그대로이므로 재시도하지 않고 바로 알립니다.
+          const se = new Error(json.error);
+          se.serverError = true;
+          se.code = json.code || '';
+          throw se;
+        }
         last = new Error('배열이 아닌 응답');
       } else {
         last = new Error('HTTP ' + res.status);
       }
     } catch (e) {
+      if (e && e.serverError) throw e;   // 재시도해도 안 바뀝니다
       last = (e && e.name === 'AbortError') ? new Error('응답 없음 (8초 초과)') : e;
     }
     // 404가 몇 초씩 연달아 나는 일이 있어 점점 길게 기다립니다 (0.8 / 1.6 / 3.2 / 6.4초)
@@ -777,9 +786,15 @@ async function loadGoogleSheetsData() {
     showLoadError(null);
   } catch (error) {
     console.error('Google Sheets 데이터 로드 실패:', error);
-    // 캐시로 그려둔 게 있으면 화면을 지우지 않고 '갱신 실패'만 알립니다
-    if (fromCache) showCacheNotice(fromCache.t, 'stale');
-    else { showLoadError(error); document.getElementById('hdr-updated').textContent = '불러오지 못함'; }
+    // 시트 쪽 이름이 바뀐 건 사람이 고쳐야 하므로 캐시가 있어도 그대로 알립니다.
+    // 일시적인 실패일 때만 캐시 화면을 지키고 '갱신 실패'로 넘어갑니다.
+    const needsFix = error && (error.serverError || error.code);
+    if (fromCache && !needsFix) showCacheNotice(fromCache.t, 'stale');
+    else {
+      if (fromCache) showCacheNotice(fromCache.t, 'stale');
+      showLoadError(error);
+      if (!fromCache) document.getElementById('hdr-updated').textContent = '불러오지 못함';
+    }
   } finally {
     showLoading(false);
     if (btn) { btn.disabled = false; btn.textContent = '다시 시도'; }
@@ -794,13 +809,44 @@ async function loadGoogleSheetsData() {
 function showLoadError(err) {
   const box = document.getElementById('load-error');
   if (!box) return;
-  if (!err) { box.style.display = 'none'; return; }
+  if (!err) {
+    box.style.display = 'none';
+    const r = document.getElementById('load-retry');
+    if (r) r.style.display = '';     // 설정 오류 때 숨겼던 버튼을 되돌립니다
+    return;
+  }
 
   const msg = String(err && err.message || err);
+  const code = (err && err.code) || '';
+
+  // 시트 쪽 이름이 바뀐 경우와, 일시적으로 안 되는 경우를 구분해서 안내합니다.
+  const headerGone = code === 'HEADER_NOT_FOUND' || msg.indexOf('헤더') >= 0;
+  const tabGone    = code === 'SHEET_NOT_FOUND'  || msg.indexOf('Sheet not found') >= 0 || msg.indexOf('탭을 찾을 수 없') >= 0;
+
+  let title, body;
+  if (headerGone) {
+    title = '구글시트의 항목이름이 바뀌었습니다. 코드를 수정해주세요';
+    body  = 'Apps Script 가 시트에서 열을 찾지 못했습니다. 시트의 헤더(년도·월·구분·담당·제목/내용 등) 이름이 바뀌었는지 확인하고, ' +
+            'Apps Script 의 FIELD_ALIASES 에 새 이름을 추가한 뒤 재배포하세요.';
+  } else if (tabGone) {
+    title = '구글시트의 탭 이름이 바뀌었습니다. 코드를 수정해주세요';
+    body  = 'Apps Script 가 "언론 업무" 탭을 찾지 못했습니다. 탭 이름을 확인하고 Apps Script 의 SHEET_NAME 을 고친 뒤 재배포하세요.';
+  } else {
+    title = '실적 데이터를 불러오지 못했습니다';
+    body  = 'Google Sheets 연동(Apps Script)이 응답하지 않습니다. 대부분 잠시 뒤 정상으로 돌아옵니다.';
+  }
+
+  document.getElementById('load-error-title').textContent = title;
+  document.getElementById('load-error-body').textContent = body;
   document.getElementById('load-error-reason').textContent =
     msg.indexOf('HTTP') === 0
       ? msg + ' — 배포가 지워졌거나, 짧은 시간에 요청이 몰려 일시적으로 막힌 상태입니다'
       : msg;
+
+  // 설정 문제는 다시 눌러도 그대로라 재시도 버튼을 숨깁니다
+  const retry = document.getElementById('load-retry');
+  if (retry) retry.style.display = (headerGone || tabGone) ? 'none' : '';
+
   const link = document.getElementById('load-error-link');
   link.href = GOOGLE_APPS_SCRIPT_URL;
   box.style.display = 'block';

@@ -43,8 +43,16 @@ function doGet() {
   try {
     return json(collectRows_());
   } catch (e) {
-    return json({ error: e.message || String(e) });
+    // code 를 같이 보내면 대시보드가 '항목 이름이 바뀌었습니다' 안내를 띄웁니다.
+    return json({ error: e.message || String(e), code: e.code || '' });
   }
+}
+
+/** 대시보드가 원인을 구분할 수 있게 코드를 붙인 오류 */
+function tagged_(code, message) {
+  const e = new Error(message);
+  e.code = code;
+  return e;
 }
 
 function json(obj) {
@@ -54,12 +62,12 @@ function json(obj) {
 
 function collectRows_() {
   const sheet = SpreadsheetApp.openById(SPREADSHEET_ID).getSheetByName(SHEET_NAME);
-  if (!sheet) throw new Error('"' + SHEET_NAME + '" 탭을 찾을 수 없습니다');
+  if (!sheet) throw tagged_('SHEET_NOT_FOUND', '"' + SHEET_NAME + '" 탭을 찾을 수 없습니다');
 
   const values = sheet.getDataRange().getValues();
   const headerRow = findHeaderRow_(values);
   if (headerRow < 0) {
-    throw new Error('헤더행을 찾지 못했습니다. ' + REQUIRED_FIELDS.join('/') +
+    throw tagged_('HEADER_NOT_FOUND', '헤더행을 찾지 못했습니다. ' + REQUIRED_FIELDS.join('/') +
       ' 에 해당하는 열 이름이 위 ' + HEADER_SCAN_ROWS + '행 안에 있어야 합니다');
   }
 
